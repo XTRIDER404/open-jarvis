@@ -1,5 +1,11 @@
 package com.openjarvis.ui.dashboard
 
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.graphics.Color
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape

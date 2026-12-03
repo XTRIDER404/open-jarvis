@@ -1,5 +1,16 @@
 package com.openjarvis.ui.tutorial
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -18,7 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 class TutorialMode(private val context: Context) {
     
     private val voiceManager = VoiceManager(context)
-    private val modeFlow = MutableStateFlow(TutorialState.OFF)
+    private val modeFlow = MutableStateFlow<TutorialState>(TutorialState.Off)
     private val currentStepFlow = MutableStateFlow<TutorialStep?>(null)
     
     private var overlayWindow: WindowManager? = null
@@ -54,7 +65,7 @@ class TutorialMode(private val context: Context) {
         val stepNum = stepHistory.size + 1
         val narration = generateNarration(action)
         
-        val step = TutorialStep(stepNum, action.description ?: action.action, bounds, narration)
+        val step = TutorialStep(stepNum, action.label ?: action.action, bounds, narration)
         currentStepFlow.value = step
         
         showHighlight(bounds, narration)

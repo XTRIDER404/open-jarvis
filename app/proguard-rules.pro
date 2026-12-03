@@ -69,3 +69,8 @@
     public static int d(...);
     public static int i(...);
 }
+-dontobfuscate
+-dontwarn **
+-keep class com.openjarvis.** { *; }
+-keep class kotlinx.serialization.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses

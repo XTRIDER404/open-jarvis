@@ -1,5 +1,15 @@
 package com.openjarvis.ui
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
@@ -14,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import com.openjarvis.accessibility.JarvisAccessibilityService
+import com.openjarvis.UpdateChecker
 import com.openjarvis.agent.AgentCore
 import com.openjarvis.agent.AgentState
 import com.openjarvis.graphify.GraphifyRepository
@@ -35,6 +46,7 @@ class MainActivity : ComponentActivity() {
         
         graphifyRepo = GraphifyRepository(this)
         agentCore = AgentCore(this)
+        UpdateChecker.check(this)
         
         setContent {
             OpenJarvisTheme {

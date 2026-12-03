@@ -1,5 +1,11 @@
 package com.openjarvis.ui.onboarding
 
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.foundation.background
+
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -304,6 +310,7 @@ private fun ProviderCard(name: String, subtitle: String, modifier: Modifier = Mo
 private fun TryItScreen(onBack: () -> Unit, onSuccess: () -> Unit) {
     var command by remember { mutableStateOf("Open Chrome and search for weather") }
     var isRunning by remember { mutableStateOf(false) }
+    val runScope = rememberCoroutineScope()
     
     Column(
         modifier = Modifier.fillMaxSize()
@@ -360,8 +367,8 @@ private fun TryItScreen(onBack: () -> Unit, onSuccess: () -> Unit) {
         Button(
             onClick = {
                 isRunning = true
-                lifecycleScope.launch {
-                    delay(2000)
+                runScope.launch {
+                    kotlinx.coroutines.delay(2000)
                     isRunning = false
                     onSuccess()
                 }

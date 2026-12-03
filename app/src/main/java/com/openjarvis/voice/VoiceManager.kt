@@ -173,6 +173,6 @@ class VoiceManager(private val context: Context) {
     fun release() {
         sttEngine.release()
         ttsEngine.release()
-        scope.cancel()
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
     }
 }

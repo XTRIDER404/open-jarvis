@@ -73,10 +73,10 @@ class ScreenshotCapture(private val context: Context) {
         try {
             mediaProjection?.createVirtualDisplay(
                 "Screenshot",
-                surface.width,
-                surface.height,
-                surface.allocation,
-                surface.allocation,
+                imageReader!!.width,
+                imageReader!!.height,
+                320,
+                16,
                 surface,
                 null,
                 handler

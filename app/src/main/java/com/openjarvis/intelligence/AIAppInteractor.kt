@@ -17,7 +17,7 @@ class AIAppInteractor(private val context: Context) {
     fun clearContext() {
         try {
             JarvisAccessibilityService.instance?.pressBack()
-            delay(300)
+            Thread.sleep(300)
         } catch (e: Exception) { }
     }
     
