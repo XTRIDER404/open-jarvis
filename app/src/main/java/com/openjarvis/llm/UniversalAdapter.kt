@@ -60,6 +60,10 @@ class UniversalAdapter(private val context: Context) {
         }
     }
     
+    fun getSavedBaseUrl(): String = prefs.getString("provider_base_url", "") ?: ""
+    fun getSavedApiKey(): String = prefs.getString("provider_api_key", "") ?: ""
+    fun getSavedModel(): String = prefs.getString("provider_model", "") ?: ""
+
     fun getProviderName(): String = prefs.getString("provider_name", "Groq") ?: "Groq"
     
     companion object {
