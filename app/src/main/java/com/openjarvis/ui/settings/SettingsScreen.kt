@@ -19,6 +19,17 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import com.openjarvis.llm.UniversalAdapter as UA
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,17 +54,34 @@ fun SettingsScreen(
     onSaveProvider: (String, String, String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedProvider by remember { mutableStateOf("Groq") }
-    var baseUrl by remember { mutableStateOf("") }
-    var apiKey by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("llama-3.1-70b-versatile") }
+    val ctx = LocalContext.current
+    val adapter = remember { UA(ctx) }
+    var selectedProvider by remember { mutableStateOf(adapter.getProviderName()) }
+    var baseUrl by remember { mutableStateOf(adapter.getSavedBaseUrl()) }
+    var apiKey by remember { mutableStateOf(adapter.getSavedApiKey()) }
+    var model by remember { mutableStateOf(adapter.getSavedModel().ifBlank { UA.getDefaultModel(adapter.getProviderName()) }) }
+    var permTick by remember { mutableStateOf(0) }
+    val lifeOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifeOwner) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) permTick++ }
+        lifeOwner.lifecycle.addObserver(obs)
+        onDispose { lifeOwner.lifecycle.removeObserver(obs) }
+    }
+    val a11yOn = permTick >= 0 && (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
+        .contains(ComponentName(ctx, com.openjarvis.accessibility.JarvisAccessibilityService::class.java).flattenToString())
+    val overlayOn = permTick >= 0 && Settings.canDrawOverlays(ctx)
+    LaunchedEffect(selectedProvider, baseUrl, apiKey, model) {
+        adapter.saveSettings(selectedProvider, baseUrl, apiKey, model)
+    }
     var showBaseUrlField by remember { mutableStateOf(false) }
     var showProvidersDropdown by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
     var lastSaved by remember { mutableStateOf(0L) }
     var savedVisible by remember { mutableStateOf(false) }
-    var voiceEnabled by remember { mutableStateOf(false) }
-    var speakResults by remember { mutableStateOf(true) }
+    val uiPrefs = remember { ctx.getSharedPreferences("ui_prefs", 0) }
+    var voiceEnabled by remember { mutableStateOf(uiPrefs.getBoolean("voice", false)) }
+    var speakResults by remember { mutableStateOf(uiPrefs.getBoolean("speak", true)) }
+    LaunchedEffect(voiceEnabled, speakResults) { uiPrefs.edit().putBoolean("voice", voiceEnabled).putBoolean("speak", speakResults).apply() }
     var speechRate by remember { mutableStateOf(1.05f) }
     var sttMode by remember { mutableStateOf("Push to Talk") }
     
@@ -91,6 +119,7 @@ fun SettingsScreen(
                     onToggle = { showProvidersDropdown = !showProvidersDropdown },
                     onSelect = { provider ->
                         selectedProvider = provider
+                        model = UA.getDefaultModel(provider)
                         showProvidersDropdown = false
                     }
                 )
@@ -134,6 +163,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(24.dp))
                 
                 TestConnectionButton(
+                    provider = selectedProvider,
                     apiKey = apiKey,
                     baseUrl = baseUrl,
                     model = model,
@@ -281,14 +311,18 @@ fun SettingsScreen(
                 
                 PermissionRow(
                     title = "Accessibility",
-                    subtitle = "Required — Tap to enable"
+                    subtitle = if (a11yOn) "Enabled" else "Required — Tap to enable",
+                    granted = a11yOn,
+                    onClick = { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 )
                 
                 Spacer(modifier = Modifier.height(12.dp))
                 
                 PermissionRow(
                     title = "Overlay",
-                    subtitle = "Required — Tap to enable"
+                    subtitle = if (overlayOn) "Enabled" else "Required — Tap to enable",
+                    granted = overlayOn,
+                    onClick = { ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 )
                 
                 Spacer(modifier = Modifier.height(32.dp))
@@ -578,12 +612,15 @@ fun FloatingLabelTextField(
 
 @Composable
 private fun TestConnectionButton(
+    provider: String,
     apiKey: String,
     baseUrl: String,
     model: String,
     onSave: (String, String, String, String) -> Unit
 ) {
     var testState by remember { mutableStateOf<TestState>(TestState.Idle) }
+    val tctx = LocalContext.current
+    val tscope = rememberCoroutineScope()
     
     val borderColor by animateColorAsState(
         targetValue = when (testState) {
@@ -605,8 +642,15 @@ private fun TestConnectionButton(
     
     OutlinedButton(
         onClick = {
-            onSave("Groq", baseUrl, apiKey, model)
-            testState = TestState.Success(150)
+            onSave(provider, baseUrl, apiKey, model)
+            testState = TestState.Loading
+            tscope.launch {
+                val r = UA(tctx).testConnection()
+                testState = r.fold(
+                    onSuccess = { TestState.Success(it) },
+                    onFailure = { e -> TestState.Error(e.message ?: "error") }
+                )
+            }
         },
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -714,14 +758,17 @@ private fun SettingsToggleRow(
 @Composable
 private fun PermissionRow(
     title: String,
-    subtitle: String
+    subtitle: String,
+    granted: Boolean = false,
+    onClick: () -> Unit = {}
 ) {
-    val isGranted by remember { mutableStateOf(false) }
+    val isGranted = granted
     
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp),
+            .height(64.dp)
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = VoidColor.Void900,
         border = BorderStroke(1.dp, VoidColor.BorderSubtle)
@@ -736,13 +783,13 @@ private fun PermissionRow(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(VoidColor.Red.copy(alpha = 0.12f)),
+                    .background((if (isGranted) VoidColor.Green else VoidColor.Red).copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = VoidColor.Red,
+                    tint = (if (isGranted) VoidColor.Green else VoidColor.Red),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -765,7 +812,7 @@ private fun PermissionRow(
                         fontFamily = FontFamily.Default,
                         fontWeight = FontWeight(400),
                         fontSize = 11.sp,
-                        color = VoidColor.Red
+                        color = (if (isGranted) VoidColor.Green else VoidColor.Red)
                     )
                 )
             }
