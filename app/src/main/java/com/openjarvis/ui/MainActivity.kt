@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
                     DashboardScreen(
                         onStartOverlay = { startOverlayService() },
                         onOpenSettings = { openSettings() },
+                        agentCore = agentCore,
                         graphifyRepo = graphifyRepo,
                         modifier = Modifier.fillMaxSize()
                     )
