@@ -1,0 +1,44 @@
+name: Build APK
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack fixed source if present
+        run: |
+          ZIP=$(ls *src.zip 2>/dev/null | head -1)
+          if [ -n "$ZIP" ]; then
+            git rm -r -q app docs scripts || true
+            rm -rf app docs scripts
+            unzip -o -q "$ZIP"
+            rm -f "$ZIP"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add -A
+            git commit -m "Add fixed source" || true
+            git push || true
+          fi
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v3
+        with: { gradle-version: 8.5 }
+      - name: Fixed debug key (so updates install over each other)
+        run: |
+          mkdir -p ~/.android
+          cp ci-debug.keystore ~/.android/debug.keystore
+      - run: gradle :app:assembleDebug --no-daemon
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk OpenJarvis-v1.0.0.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: open-jarvis-debug, path: OpenJarvis-v1.0.0.apk }
+      - name: Publish release v1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v1.0.0 >/dev/null 2>&1 && gh release upload v1.0.0 OpenJarvis-v1.0.0.apk --clobber || gh release create v1.0.0 OpenJarvis-v1.0.0.apk --title "Open Jarvis v1.0.0" --notes "First build. Never tested on a phone." --target main
