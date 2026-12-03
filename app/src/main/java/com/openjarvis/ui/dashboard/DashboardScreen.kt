@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
 fun DashboardScreen(
     onStartOverlay: () -> Unit,
     onOpenSettings: () -> Unit,
+    agentCore: com.openjarvis.agent.AgentCore,
     graphifyRepo: GraphifyRepository,
     modifier: Modifier = Modifier
 ) {
@@ -91,6 +92,10 @@ fun DashboardScreen(
             Spacer(modifier = Modifier.height(56.dp))
             
             HeroSection(isSystemActive = isSystemActive)
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            CommandBar(agentCore = agentCore)
             
             Spacer(modifier = Modifier.height(16.dp))
             
@@ -102,12 +107,14 @@ fun DashboardScreen(
             
             Spacer(modifier = Modifier.height(24.dp))
             
-            QuickAppsSection(apps = mostUsedApps, alpha = appsAlpha)
+            HomeQuickApps()
+
+            Spacer(modifier = Modifier.height(96.dp))
             
             Spacer(modifier = Modifier.height(32.dp))
         }
         
-        BottomNavBar(
+        HomeBottomBar(
             onSettingsClick = onOpenSettings,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
