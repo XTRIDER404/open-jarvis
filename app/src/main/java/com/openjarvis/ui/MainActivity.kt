@@ -37,6 +37,12 @@ class MainActivity : ComponentActivity() {
     
     private lateinit var graphifyRepo: GraphifyRepository
     private lateinit var agentCore: AgentCore
+    private var permTick by mutableStateOf(0)
+
+    override fun onResume() {
+        super.onResume()
+        permTick++
+    }
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,17 +63,26 @@ class MainActivity : ComponentActivity() {
                     recentTasks = graphifyRepo.getRecentTasks(10)
                 }
                 
-                val accessibilityEnabled = isAccessibilityServiceEnabled()
-                val overlayEnabled = Settings.canDrawOverlays(this)
+                var skipPerms by remember { mutableStateOf(false) }
+                var tick by remember { mutableStateOf(0) }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        kotlinx.coroutines.delay(1000)
+                        tick++
+                    }
+                }
+                val accessibilityEnabled = remember(permTick, tick) { isAccessibilityServiceEnabled() }
+                val overlayEnabled = remember(permTick, tick) { Settings.canDrawOverlays(this@MainActivity) }
                 
                 val agentState by agentCore.state.collectAsState()
                 
-                if (!accessibilityEnabled || !overlayEnabled) {
+                if (!skipPerms && (!accessibilityEnabled || !overlayEnabled)) {
                     PermissionScreen(
                         accessibilityEnabled = accessibilityEnabled,
                         overlayEnabled = overlayEnabled,
                         onEnableAccessibility = { startAccessibilitySettings() },
-                        onEnableOverlay = { startOverlaySettings() }
+                        onEnableOverlay = { startOverlaySettings() },
+                        onSkip = { skipPerms = true }
                     )
                 } else {
                     DashboardScreen(
@@ -87,11 +102,13 @@ class MainActivity : ComponentActivity() {
             contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
-        
-        val componentName = ComponentName(this, JarvisAccessibilityService::class.java)
-        return enabledServices.contains(componentName.flattenToString())
+        val target = ComponentName(this, JarvisAccessibilityService::class.java)
+        return enabledServices.split(':').any { entry ->
+            val c = ComponentName.unflattenFromString(entry.trim())
+            c != null && c.packageName == target.packageName && c.className == target.className
+        }
     }
-    
+
     private fun startAccessibilitySettings() {
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
@@ -116,7 +133,8 @@ fun PermissionScreen(
     accessibilityEnabled: Boolean,
     overlayEnabled: Boolean,
     onEnableAccessibility: () -> Unit,
-    onEnableOverlay: () -> Unit
+    onEnableOverlay: () -> Unit,
+    onSkip: () -> Unit = {}
 ) {
     val primaryColor = com.openjarvis.ui.theme.VoidColor.Violet
     val onSurfaceColor = com.openjarvis.ui.theme.VoidColor.TextPrimary
@@ -166,6 +184,11 @@ fun PermissionScreen(
             }
         }
         
+        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(16.dp))
+        androidx.compose.material3.TextButton(onClick = onSkip) {
+            androidx.compose.material3.Text("Abhi skip karo (voice commands bina iske chalenge)")
+        }
+
         if (accessibilityEnabled && overlayEnabled) {
             androidx.compose.material3.Text(
                 text = "Jarvis is active",
