@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 class GeminiProvider(
     private val apiKey: String,
-    private val model: String = "gemini-1.5-flash"
+    private val model: String = "gemini-3.8-flash"
 ) : LLMProvider {
     
     override val name: String = "Google Gemini"
@@ -23,7 +23,37 @@ class GeminiProvider(
         systemPrompt: String,
         userMessage: String
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        val first = callModel(model, systemPrompt, userMessage)
+        val msg = first.exceptionOrNull()?.message ?: ""
+        if (first.isSuccess || !(msg.contains("not found", true) || msg.contains("no longer available", true) || msg.contains("404"))) {
+            return@withContext first
+        }
+        // Chosen model is gone: ask the API which models exist and use the newest flash one.
+        val alt = pickFlashModel()
+        if (alt == null || alt == model) first else callModel(alt, systemPrompt, userMessage)
+    }
+
+    private fun pickFlashModel(): String? = try {
+        val request = Request.Builder().url("$baseUrl/models?pageSize=200&key=$apiKey").get().build()
+        HttpClient.client.newCall(request).execute().use { response ->
+            val arr = JSONObject(response.body?.string() ?: return null).optJSONArray("models") ?: return null
+            val rx = Regex("^models/(gemini-(\\d+(?:\\.\\d+)?)-flash)$")
+            var best: String? = null
+            var bestVer = -1.0
+            for (i in 0 until arr.length()) {
+                val m = arr.getJSONObject(i)
+                val methods = m.optJSONArray("supportedGenerationMethods")?.toString() ?: ""
+                if (!methods.contains("generateContent")) continue
+                val hit = rx.find(m.optString("name")) ?: continue
+                val v = hit.groupValues[2].toDoubleOrNull() ?: continue
+                if (v > bestVer) { bestVer = v; best = hit.groupValues[1] }
+            }
+            best
+        }
+    } catch (e: Exception) { null }
+
+    private fun callModel(model: String, systemPrompt: String, userMessage: String): Result<String> {
+        return runCatching {
             val fullPrompt = "$systemPrompt\n\nUser: $userMessage"
             
             val requestBody = JSONObject().apply {
