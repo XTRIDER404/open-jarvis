@@ -4,7 +4,15 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer
+import androidx.core.content.ContextCompat
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.Color
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -162,13 +170,112 @@ fun CommandBar(agentCore: AgentCore, modifier: Modifier = Modifier) {
         }
     }
 
+
+    var listening by remember { mutableStateOf(false) }
+    var voiceStatus by remember { mutableStateOf("") }
+    var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { recognizer?.destroy(); recognizer = null }
+    }
+
+    fun errorText(code: Int): String = when (code) {
+        SpeechRecognizer.ERROR_NO_MATCH -> "Samajh nahi aaya, dobara bolo"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Kuch sunai nahi diya, mic dabake jaldi bolo"
+        SpeechRecognizer.ERROR_AUDIO -> "Mic me problem hai"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission chahiye (Settings > Apps > OpenJarvis > Permissions)"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Internet nahi hai, voice ke liye net chahiye. Type karo"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Voice engine busy hai, 2 second baad try karo"
+        SpeechRecognizer.ERROR_CLIENT -> "Voice band ho gaya, dobara mic dabao"
+        else -> "Voice error ($code), type karke try karo"
+    }
+
+    fun stopListening() {
+        try { recognizer?.stopListening() } catch (_: Exception) {}
+        voiceStatus = "Processing..."
+    }
+
+    fun startListening() {
+        localStatus = ""
+        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+            // fall back to the system speech dialog
+            try {
+                speech.launch(
+                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                )
+            } catch (e: ActivityNotFoundException) {
+                voiceStatus = "Is phone me voice engine nahi mila. Google app install/update karo, ya type karo"
+            }
+            return
+        }
+        try {
+            recognizer?.destroy()
+            val r = SpeechRecognizer.createSpeechRecognizer(ctx)
+            recognizer = r
+            r.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { listening = true; voiceStatus = "Sun raha hun... bolo" }
+                override fun onBeginningOfSpeech() { voiceStatus = "Sun raha hun..." }
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { listening = false; voiceStatus = "Processing..." }
+                override fun onError(error: Int) { listening = false; localStatus = ""; voiceStatus = errorText(error) }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val p = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!p.isNullOrBlank()) { text = p; voiceStatus = "Sun raha hun: $p" }
+                }
+                override fun onResults(results: Bundle?) {
+                    listening = false
+                    val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (heard.isNullOrBlank()) {
+                        voiceStatus = "Samajh nahi aaya, dobara bolo"
+                    } else {
+                        voiceStatus = "Suna: \"$heard\""
+                        text = heard
+                        run(heard)
+                    }
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            voiceStatus = "Mic shuru ho raha hai..."
+            listening = true
+            r.startListening(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
+                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
+            )
+        } catch (e: Exception) {
+            listening = false
+            voiceStatus = "Voice start nahi hua: " + (e.message ?: "pata nahi")
+        }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startListening() else voiceStatus = "Mic permission nahi mili. Bina iske voice nahi chalega, type kar sakte ho"
+    }
+
+    fun onMicClick() {
+        if (listening) { stopListening(); return }
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startListening()
+        } else {
+            permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     val aiStatus = when (val s = state) {
         is AgentState.Running -> "AI: " + s.step
         is AgentState.Done -> "AI: " + s.result
         is AgentState.Error -> "AI error: " + s.message
         else -> ""
     }
-    val shown = if (aiStatus.isNotEmpty() && localStatus == "AI ko bheja...") aiStatus
+    val shown = if (voiceStatus.isNotEmpty() && (listening || localStatus.isEmpty())) voiceStatus
+        else if (aiStatus.isNotEmpty() && localStatus == "AI ko bheja...") aiStatus
         else if (localStatus.isNotEmpty()) localStatus else aiStatus
 
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -176,25 +283,14 @@ fun CommandBar(agentCore: AgentCore, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .size(88.dp)
                 .clip(CircleShape)
-                .background(VoidColor.Violet)
-                .clickable {
-                    try {
-                        speech.launch(
-                            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Bolo...")
-                        )
-                    } catch (e: ActivityNotFoundException) {
-                        localStatus = "Is phone me voice input nahi mila, type karo"
-                    }
-                },
+                .background(if (listening) Color(0xFFE53935) else VoidColor.Violet)
+                .clickable { onMicClick() },
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Filled.Mic, contentDescription = "Mic", tint = VoidColor.TextPrimary, modifier = Modifier.size(40.dp))
         }
         Spacer(modifier = Modifier.height(8.dp))
-        Text("Mic dabao aur bolo", style = TextStyle(fontSize = 12.sp, color = VoidColor.TextDisabled))
+        Text(if (listening) "Sun raha hun... (rokne ke liye dubara dabao)" else "Mic dabao aur bolo", style = TextStyle(fontSize = 12.sp, color = VoidColor.TextDisabled))
         Spacer(modifier = Modifier.height(12.dp))
         OutlinedTextField(
             value = text,
